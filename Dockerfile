@@ -12,11 +12,17 @@ FROM node:24-bookworm-slim
 ENV NODE_ENV=production PORT=5000
 WORKDIR /app
 
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY package.json package-lock.json ./
 COPY server/package.json server/package.json
 COPY client/package.json client/package.json
 RUN npm ci --omit=dev --ignore-scripts --workspace server --include-workspace-root=false \
-    && npm cache clean --force
+    && npm cache clean --force \
+    && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+    && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 COPY --from=build /app/server/dist ./server/dist
 COPY server/certs ./server/certs
 RUN mkdir -p /app/server/uploads && chown -R node:node /app/server

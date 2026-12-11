@@ -96,6 +96,7 @@ jobs:
           scan-type: fs
           scan-ref: .
           scanners: vuln,misconfig
+          skip-dirs: node_modules,.git,client/dist,server/dist
           format: json
           output: trivy-fs.json
           severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
@@ -114,7 +115,6 @@ jobs:
           output: trivy-image.json
           severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
           exit-code: '0'
-          skip-setup-trivy: true
 
       - name: Generate API container SBOM
         id: image_sbom
@@ -128,7 +128,6 @@ jobs:
           output: container-sbom.json
           scanners: vuln
           exit-code: '0'
-          skip-setup-trivy: true
 
       - name: Upload Semgrep findings to code scanning
         if: always() && hashFiles('semgrep.sarif') != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
