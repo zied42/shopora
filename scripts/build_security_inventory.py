@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""Combine CI scanner JSON reports into the dashboard's importable issue array."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+issues: list[dict[str, Any]] = []
+
+
+def read_json(name: str) -> Any:
+    path = ROOT / name
+    if not path.is_file() or path.stat().st_size == 0:
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def add(
+    *, scanner: str, identifier: str, title: str, severity: str,
+    category: str, description: str = "", package: str = "",
+    file: str = "", url: str = "",
+) -> None:
+    issues.append({
+        "id": f"{scanner}:{identifier}",
+        "title": title or identifier or "Security finding",
+        "severity": severity.lower() if severity else "medium",
+        "status": "open",
+        "category": category,
+        "tool": scanner,
+        "description": description,
+        "packageName": package,
+        "file": file,
+        "url": url,
+    })
+
+
+def parse_npm_audit() -> None:
+    report = read_json("npm-audit.json") or {}
+    for package, vulnerability in (report.get("vulnerabilities") or {}).items():
+        severity = vulnerability.get("severity", "medium")
+        for index, advisory in enumerate(vulnerability.get("via") or []):
+            if isinstance(advisory, str):
+                title, url = f"Vulnerable dependency: {package}", ""
+                description = advisory
+                identifier = f"{package}-{index + 1}"
+            else:
+                title = advisory.get("title") or f"Vulnerable dependency: {package}"
+                url = advisory.get("url", "")
+                description = advisory.get("range", "")
+                identifier = advisory.get("source") or advisory.get("name") or f"{package}-{index + 1}"
+            add(scanner="npm audit", identifier=str(identifier), title=title,
+                severity=severity, category="Dependency", description=description,
+                package=package, url=url)
+
+
+def parse_semgrep() -> None:
+    report = read_json("semgrep.json") or {}
+    for result in report.get("results") or []:
+        extra = result.get("extra") or {}
+        metadata = extra.get("metadata") or {}
+        severity = metadata.get("severity") or extra.get("severity", "medium")
+        path = result.get("path", "")
+        line = (result.get("start") or {}).get("line")
+        add(scanner="Semgrep", identifier=result.get("check_id", "finding"),
+            title=extra.get("message") or result.get("check_id", "Code finding"),
+            severity=severity, category="Code scanning",
+            description=extra.get("lines", ""),
+            file=f"{path}:{line}" if line else path,
+            url=metadata.get("source") or "")
+
+
+def parse_gitleaks() -> None:
+    report = read_json("gitleaks.json") or []
+    if not isinstance(report, list):
+        return
+    for result in report:
+        file = result.get("File", "")
+        line = result.get("StartLine")
+        add(scanner="Gitleaks", identifier=result.get("Fingerprint") or result.get("RuleID", "secret"),
+            title=result.get("Description") or "Potential secret detected",
+            severity="high", category="Secret scanning",
+            description=result.get("RuleID", ""),
+            file=f"{file}:{line}" if line else file)
+
+
+def parse_trivy(name: str, category: str) -> None:
+    report = read_json(name) or {}
+    for result in report.get("Results") or []:
+        target = result.get("Target", "")
+        for vulnerability in result.get("Vulnerabilities") or []:
+            package = vulnerability.get("PkgName", "")
+            identifier = vulnerability.get("VulnerabilityID", package or "vulnerability")
+            add(scanner="Trivy", identifier=f"{category}:{identifier}:{package}",
+                title=vulnerability.get("Title") or f"{identifier} in {package}",
+                severity=vulnerability.get("Severity", "medium"),
+                category=category, description=vulnerability.get("Description", ""),
+                package=package, file=target, url=vulnerability.get("PrimaryURL", ""))
+        for misconfiguration in result.get("Misconfigurations") or []:
+            add(scanner="Trivy", identifier=f"{category}:{misconfiguration.get('ID', 'misconfiguration')}:{target}",
+                title=misconfiguration.get("Title") or "Configuration finding",
+                severity=misconfiguration.get("Severity", "medium"),
+                category="Configuration", description=misconfiguration.get("Message", ""),
+                file=target, url=misconfiguration.get("PrimaryURL", ""))
+
+
+parse_npm_audit()
+parse_semgrep()
+parse_gitleaks()
+parse_trivy("trivy-fs.json", "Repository dependency")
+parse_trivy("trivy-image.json", "Container image")
+
+output = ROOT / "security-findings.json"
+output.write_text(json.dumps(issues, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+blocking = sum(issue["severity"] in {"critical", "high"} for issue in issues)
+print(f"Wrote {len(issues)} findings ({blocking} critical/high) to {output.name}")
+if blocking:
+    raise SystemExit(1)

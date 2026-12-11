@@ -1,17 +1,18 @@
-name: Shopora CI
+name: Shopora CI and Security
 
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
   security-events: write
 
 jobs:
-  checks:
+  checks-and-security:
     runs-on: ubuntu-latest
 
     steps:
@@ -27,40 +28,175 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Check TypeScript
+        id: typecheck
+        continue-on-error: true
+        run: npm run typecheck
+
+      - name: Build application
+        id: app_build
+        continue-on-error: true
+        run: npm run build
+
+      - name: Generate dependency SBOM
+        id: dependency_sbom
+        continue-on-error: true
+        run: npm sbom --sbom-format cyclonedx > sbom.json
+
+      - name: Audit production dependencies
+        id: dependency_audit
+        if: always()
+        continue-on-error: true
+        run: npm audit --omit=dev --json > npm-audit.json
+
+      - name: Install Semgrep
+        id: semgrep_install
+        continue-on-error: true
+        run: |
+          python3 -m venv "$RUNNER_TEMP/semgrep-venv"
+          "$RUNNER_TEMP/semgrep-venv/bin/python" -m pip install --disable-pip-version-check semgrep==1.188.0
+          echo "$RUNNER_TEMP/semgrep-venv/bin" >> "$GITHUB_PATH"
+
+      - name: Scan source with Semgrep
+        id: semgrep
+        if: always() && steps.semgrep_install.outcome == 'success'
+        continue-on-error: true
+        run: |
+          semgrep scan --config p/security-audit --json --output semgrep.json .
+          semgrep scan --config p/security-audit --sarif --output semgrep.sarif .
+
       - name: Install Gitleaks
+        id: gitleaks_install
+        if: always()
+        continue-on-error: true
         run: go install github.com/zricethezav/gitleaks/v8@v8.30.0
 
       - name: Scan repository history for secrets
         id: gitleaks
+        if: always() && steps.gitleaks_install.outcome == 'success'
         continue-on-error: true
         run: |
-          "$(go env GOPATH)/bin/gitleaks" detect --source . --report-format sarif --report-path gitleaks.sarif --exit-code 1
+          status=0
+          "$(go env GOPATH)/bin/gitleaks" detect --source . --redact=100 --report-format json --report-path gitleaks.json --exit-code 1 || status=$?
+          "$(go env GOPATH)/bin/gitleaks" detect --source . --redact=100 --report-format sarif --report-path gitleaks.sarif --exit-code 1 || status=$?
+          exit "$status"
+
+      - name: Build API container image
+        id: image_build
+        if: always()
+        continue-on-error: true
+        run: docker build --pull --tag shopora-api:"$GITHUB_SHA" --file Dockerfile .
+
+      - name: Scan repository dependencies and configuration with Trivy
+        id: trivy_fs
+        if: always()
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,misconfig
+          format: json
+          output: trivy-fs.json
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          exit-code: '0'
+
+      - name: Scan API container image with Trivy
+        id: trivy_image
+        if: always() && steps.image_build.outcome == 'success'
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: shopora-api:${{ github.sha }}
+          scanners: vuln
+          format: json
+          output: trivy-image.json
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          exit-code: '0'
+          skip-setup-trivy: true
+
+      - name: Generate API container SBOM
+        id: image_sbom
+        if: always() && steps.image_build.outcome == 'success'
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: shopora-api:${{ github.sha }}
+          format: cyclonedx
+          output: container-sbom.json
+          scanners: vuln
+          exit-code: '0'
+          skip-setup-trivy: true
+
+      - name: Upload Semgrep findings to code scanning
+        if: always() && hashFiles('semgrep.sarif') != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: github/codeql-action/upload-sarif@5895b2c9be147bc7f1c75ce72c5cb577febb1907 # v4
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep
 
       - name: Upload Gitleaks findings to code scanning
-        if: always() && hashFiles('gitleaks.sarif') != ''
+        if: always() && hashFiles('gitleaks.sarif') != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         uses: github/codeql-action/upload-sarif@5895b2c9be147bc7f1c75ce72c5cb577febb1907 # v4
         with:
           sarif_file: gitleaks.sarif
+          category: gitleaks
 
-      - name: Fail if Gitleaks found secrets
-        if: steps.gitleaks.outcome == 'failure'
-        run: exit 1
+      - name: Build normalized security inventory
+        id: security_inventory
+        if: always()
+        continue-on-error: true
+        run: python3 scripts/build_security_inventory.py
 
-      - name: Check TypeScript
-        run: npm run typecheck
-
-      - name: Build app
-        run: npm run build
-
-      - name: Generate CycloneDX SBOM
-        run: npm sbom --sbom-format cyclonedx > sbom.json
-
-      - name: Upload SBOM
+      - name: Upload security reports and SBOM inventory
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: shopora-sbom
-          path: sbom.json
-          if-no-files-found: error
+          name: shopora-security-inventory
+          path: |
+            security-findings.json
+            npm-audit.json
+            semgrep.json
+            semgrep.sarif
+            gitleaks.json
+            gitleaks.sarif
+            trivy-fs.json
+            trivy-image.json
+            sbom.json
+            container-sbom.json
+          if-no-files-found: warn
+          retention-days: 14
 
-      - name: Audit production dependencies
-        run: npm audit --omit=dev
+      - name: Fail workflow when required checks or high severity findings fail
+        if: always()
+        env:
+          TYPECHECK_OUTCOME: ${{ steps.typecheck.outcome }}
+          BUILD_OUTCOME: ${{ steps.app_build.outcome }}
+          SBOM_OUTCOME: ${{ steps.dependency_sbom.outcome }}
+          SEMGREP_INSTALL_OUTCOME: ${{ steps.semgrep_install.outcome }}
+          SEMGREP_OUTCOME: ${{ steps.semgrep.outcome }}
+          GITLEAKS_INSTALL_OUTCOME: ${{ steps.gitleaks_install.outcome }}
+          GITLEAKS_OUTCOME: ${{ steps.gitleaks.outcome }}
+          IMAGE_BUILD_OUTCOME: ${{ steps.image_build.outcome }}
+          TRIVY_FS_OUTCOME: ${{ steps.trivy_fs.outcome }}
+          TRIVY_IMAGE_OUTCOME: ${{ steps.trivy_image.outcome }}
+          IMAGE_SBOM_OUTCOME: ${{ steps.image_sbom.outcome }}
+          INVENTORY_OUTCOME: ${{ steps.security_inventory.outcome }}
+          DEPENDENCY_AUDIT_OUTCOME: ${{ steps.dependency_audit.outcome }}
+        run: |
+          failed=0
+          for check in TYPECHECK BUILD SBOM SEMGREP_INSTALL SEMGREP GITLEAKS_INSTALL GITLEAKS IMAGE_BUILD TRIVY_FS IMAGE_SBOM INVENTORY DEPENDENCY_AUDIT; do
+            variable="${check}_OUTCOME"
+            outcome="${!variable}"
+            if [ "$outcome" != "success" ]; then
+              echo "::error::$check failed (outcome: $outcome)"
+              failed=1
+            fi
+          done
+          if [ "$TRIVY_IMAGE_OUTCOME" != "success" ]; then
+            echo "::error::TRIVY_IMAGE failed (outcome: $TRIVY_IMAGE_OUTCOME)"
+            failed=1
+          fi
+          if [ "$failed" -ne 0 ]; then exit 1; fi

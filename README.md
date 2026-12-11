@@ -52,3 +52,9 @@ See [docs/api.md](docs/api.md) for the API endpoint reference, request schemas, 
 The API validates request bodies, checks roles and resource ownership, hashes passwords, uses parameterized MySQL queries, and applies Helmet security headers. GitHub Actions runs secret scanning, TypeScript checks, production builds, and dependency auditing. Treat findings as work to investigate; a passing pipeline does not prove an application is secure.
 
 Customers can pay by cash on delivery or start a Flouci checkout after submitting an order. The API marks Flouci orders paid only after server-side verification with Flouci. Without configured Flouci credentials, online checkout is unavailable; use the provider's test-app credentials for development.
+
+## DevSecOps findings dashboard
+
+Open `/devsecops` to review a browser-side security findings dashboard. It accepts a JSON array of findings, a GitHub Issues API JSON export, npm audit JSON, and SARIF 2.x results. Search and filter findings, track triage status in this browser, view severity and category charts, and export the filtered view as JSON. Use **Download JSON template** to get a compatible starter file. Imported data is saved in local browser storage and is not uploaded to the Shopora API.
+
+GitHub Actions runs TypeScript checks, production builds, Semgrep source analysis, Gitleaks secret scanning, npm production dependency auditing, Trivy repository and API image scans, and generates CycloneDX SBOMs. Download the `shopora-security-inventory` artifact from a workflow run to get `security-findings.json` plus the raw reports and SBOMs; import `security-findings.json` directly into `/devsecops`. The API image is built and scanned in CI but is not published to a registry.

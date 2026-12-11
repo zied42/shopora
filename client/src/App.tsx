@@ -19,6 +19,7 @@ import MyProducts from './pages/dropshipper/MyProducts';
 import PaymentResult from './pages/PaymentResult';
 import Profile from './pages/Profile';
 import RolePortals from './RolePortals';
+import DevSecOpsDashboard from './pages/DevSecOpsDashboard';
 
 function HomeRedirect() {
   const { user } = useAuth();
@@ -43,6 +44,7 @@ export default function App() {
               <Route path="/login" element={<Login />} />
               <Route path="/staff-login" element={<Login staffOnly />} />
               <Route path="/register" element={<Register />} />
+              <Route path="/devsecops" element={<DevSecOpsDashboard />} />
 
               <Route element={<ProtectedRoute roles={['admin', 'support', 'chef', 'stocking', 'confirmateur', 'dropshipper', 'fournisseur', 'customer', 'seller']} />}>
                 <Route path="/profile" element={<Profile />} />
