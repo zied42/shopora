@@ -24,7 +24,8 @@ def read_json(name: str) -> Any:
 def add(
     *, scanner: str, identifier: str, title: str, severity: str,
     category: str, description: str = "", package: str = "",
-    file: str = "", url: str = "",
+    file: str = "", url: str = "", fix_available: bool = False,
+    fixed_version: str = "",
 ) -> None:
     issues.append({
         "id": f"{scanner}:{identifier}",
@@ -37,6 +38,8 @@ def add(
         "packageName": package,
         "file": file,
         "url": url,
+        "fixAvailable": fix_available,
+        "fixedVersion": fixed_version,
     })
 
 
@@ -56,7 +59,8 @@ def parse_npm_audit() -> None:
                 identifier = advisory.get("source") or advisory.get("name") or f"{package}-{index + 1}"
             add(scanner="npm audit", identifier=str(identifier), title=title,
                 severity=severity, category="Dependency", description=description,
-                package=package, url=url)
+                package=package, url=url,
+                fix_available=bool(vulnerability.get("fixAvailable")))
 
 
 def parse_semgrep() -> None:
@@ -100,13 +104,16 @@ def parse_trivy(name: str, category: str) -> None:
                 title=vulnerability.get("Title") or f"{identifier} in {package}",
                 severity=vulnerability.get("Severity", "medium"),
                 category=category, description=vulnerability.get("Description", ""),
-                package=package, file=target, url=vulnerability.get("PrimaryURL", ""))
+                package=package, file=target, url=vulnerability.get("PrimaryURL", ""),
+                fix_available=bool(vulnerability.get("FixedVersion")),
+                fixed_version=vulnerability.get("FixedVersion", ""))
         for misconfiguration in result.get("Misconfigurations") or []:
             add(scanner="Trivy", identifier=f"{category}:{misconfiguration.get('ID', 'misconfiguration')}:{target}",
                 title=misconfiguration.get("Title") or "Configuration finding",
                 severity=misconfiguration.get("Severity", "medium"),
                 category="Configuration", description=misconfiguration.get("Message", ""),
-                file=target, url=misconfiguration.get("PrimaryURL", ""))
+                file=target, url=misconfiguration.get("PrimaryURL", ""),
+                fix_available=bool(misconfiguration.get("Resolution")))
 
 
 parse_npm_audit()
@@ -117,7 +124,11 @@ parse_trivy("trivy-image.json", "Container image")
 
 output = ROOT / "security-findings.json"
 output.write_text(json.dumps(issues, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-blocking = sum(issue["severity"] in {"critical", "high"} for issue in issues)
-print(f"Wrote {len(issues)} findings ({blocking} critical/high) to {output.name}")
+high_or_critical = [issue for issue in issues if issue["severity"] in {"critical", "high"}]
+blocking = [issue for issue in high_or_critical if issue["tool"] != "Trivy" or issue["fixAvailable"]]
+unfixed = len(high_or_critical) - len(blocking)
+print(f"Wrote {len(issues)} findings ({len(blocking)} actionable critical/high, {unfixed} critical/high without a known fix) to {output.name}")
+if unfixed:
+    print(f"::warning::{unfixed} critical/high findings have no scanner-provided fix; they remain in the downloadable inventory for triage.")
 if blocking:
     raise SystemExit(1)
