@@ -138,16 +138,17 @@ jobs:
           DB_DRIVER: memory
           JWT_SECRET: shopora-zap-ci-test-secret-not-for-production-123456
           PORT: 5000
-          WEB_BASE_URL: http://127.0.0.1:3000
+          WEB_BASE_URL: http://127.0.0.1:4173
         run: |
+          VITE_API_URL=http://127.0.0.1:5000/api npm run build --workspace client
           npm run start --workspace server > "$RUNNER_TEMP/shopora-api.log" 2>&1 &
           echo "$!" > "$RUNNER_TEMP/shopora-api.pid"
-          npm run dev --workspace client -- --host 0.0.0.0 --strictPort > "$RUNNER_TEMP/shopora-client.log" 2>&1 &
+          npm run preview --workspace client -- --host 0.0.0.0 --port 4173 --strictPort > "$RUNNER_TEMP/shopora-client.log" 2>&1 &
           echo "$!" > "$RUNNER_TEMP/shopora-client.pid"
 
           for attempt in $(seq 1 60); do
             if curl --fail --silent http://127.0.0.1:5000/api/health >/dev/null \
-              && curl --fail --silent http://127.0.0.1:3000/ >/dev/null; then
+              && curl --fail --silent http://127.0.0.1:4173/ >/dev/null; then
               echo "Shopora API and frontend are ready for ZAP."
               exit 0
             fi
@@ -164,8 +165,8 @@ jobs:
         continue-on-error: true
         uses: zaproxy/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25 # v0.15.0
         with:
-          target: http://127.0.0.1:3000
-          cmd_options: '-m 2 -j -J zap-report.json -r zap-report.html -w zap-report.md'
+          target: http://127.0.0.1:4173
+          cmd_options: '-m 2 -j'
           allow_issue_writing: false
           fail_action: false
           artifact_name: shopora-zap-dast
@@ -206,9 +207,9 @@ jobs:
             trivy-image.json
             sbom.json
             container-sbom.json
-            zap-report.json
-            zap-report.html
-            zap-report.md
+            report_json.json
+            report_html.html
+            report_md.md
           if-no-files-found: warn
           retention-days: 14
 

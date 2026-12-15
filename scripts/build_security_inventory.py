@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import json
+import re
+from html import unescape
 from pathlib import Path
 from typing import Any
 
@@ -119,7 +121,7 @@ def parse_trivy(name: str, category: str) -> None:
 
 
 def parse_zap() -> None:
-    report = read_json("zap-report.json") or {}
+    report = read_json("report_json.json") or {}
     sites = report.get("site") or []
     if isinstance(sites, dict):
         sites = [sites]
@@ -149,11 +151,15 @@ def parse_zap() -> None:
                 if alert.get("reference"):
                     details.append(f"References: {alert['reference']}")
 
-                identifier = ":".join(str(part) for part in [alert.get("pluginId", "alert"), uri, parameter] if part)
+                plugin_id = alert.get("pluginId") or alert.get("id") or "alert"
+                identifier = ":".join(str(part) for part in [plugin_id, uri, parameter or instance.get("id")] if part)
                 add(scanner="OWASP ZAP", identifier=identifier,
                     title=alert.get("alert") or "Dynamic security finding",
                     severity=severity, category="Dynamic application security testing",
-                    description="\n\n".join(str(detail) for detail in details if detail),
+                    description="\n\n".join(
+                        " ".join(unescape(re.sub(r"<[^>]+>", " ", str(detail))).split())
+                        for detail in details if detail
+                    ),
                     url=uri, fix_available=None)
 
 
