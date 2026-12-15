@@ -24,10 +24,10 @@ def read_json(name: str) -> Any:
 def add(
     *, scanner: str, identifier: str, title: str, severity: str,
     category: str, description: str = "", package: str = "",
-    file: str = "", url: str = "", fix_available: bool = False,
+    file: str = "", url: str = "", fix_available: bool | None = False,
     fixed_version: str = "",
 ) -> None:
-    issues.append({
+    issue = {
         "id": f"{scanner}:{identifier}",
         "title": title or identifier or "Security finding",
         "severity": severity.lower() if severity else "medium",
@@ -38,9 +38,11 @@ def add(
         "packageName": package,
         "file": file,
         "url": url,
-        "fixAvailable": fix_available,
-        "fixedVersion": fixed_version,
-    })
+    }
+    if fix_available is not None:
+        issue["fixAvailable"] = fix_available
+        issue["fixedVersion"] = fixed_version
+    issues.append(issue)
 
 
 def parse_npm_audit() -> None:
@@ -116,11 +118,51 @@ def parse_trivy(name: str, category: str) -> None:
                 fix_available=bool(misconfiguration.get("Resolution")))
 
 
+def parse_zap() -> None:
+    report = read_json("zap-report.json") or {}
+    sites = report.get("site") or []
+    if isinstance(sites, dict):
+        sites = [sites]
+
+    severity_by_risk = {"0": "info", "1": "low", "2": "medium", "3": "high", "4": "critical"}
+    for site in sites:
+        for alert in site.get("alerts") or []:
+            risk_code = str(alert.get("riskcode", ""))
+            risk_desc = str(alert.get("riskdesc", ""))
+            severity = severity_by_risk.get(risk_code)
+            if severity is None:
+                risk = risk_desc.split(" ", 1)[0].lower()
+                severity = risk if risk in {"critical", "high", "medium", "low", "info"} else "medium"
+
+            instances = alert.get("instances") or [{}]
+            for instance in instances:
+                uri = instance.get("uri", "")
+                method = instance.get("method", "")
+                parameter = instance.get("param", "")
+                details = [alert.get("desc", ""), alert.get("solution", "")]
+                if instance.get("evidence"):
+                    details.append(f"Evidence: {instance['evidence']}")
+                if method or parameter:
+                    details.append("Request: " + " ".join(part for part in [method, parameter] if part))
+                if alert.get("cweid"):
+                    details.append(f"CWE: {alert['cweid']}")
+                if alert.get("reference"):
+                    details.append(f"References: {alert['reference']}")
+
+                identifier = ":".join(str(part) for part in [alert.get("pluginId", "alert"), uri, parameter] if part)
+                add(scanner="OWASP ZAP", identifier=identifier,
+                    title=alert.get("alert") or "Dynamic security finding",
+                    severity=severity, category="Dynamic application security testing",
+                    description="\n\n".join(str(detail) for detail in details if detail),
+                    url=uri, fix_available=None)
+
+
 parse_npm_audit()
 parse_semgrep()
 parse_gitleaks()
 parse_trivy("trivy-fs.json", "Repository dependency")
 parse_trivy("trivy-image.json", "Container image")
+parse_zap()
 
 output = ROOT / "security-findings.json"
 output.write_text(json.dumps(issues, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

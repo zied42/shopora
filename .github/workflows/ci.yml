@@ -129,6 +129,47 @@ jobs:
           scanners: vuln
           exit-code: '0'
 
+      - name: Start Shopora for DAST
+        id: dast_app
+        if: always() && steps.app_build.outcome == 'success'
+        continue-on-error: true
+        env:
+          NODE_ENV: test
+          DB_DRIVER: memory
+          JWT_SECRET: shopora-zap-ci-test-secret-not-for-production-123456
+          PORT: 5000
+          WEB_BASE_URL: http://127.0.0.1:3000
+        run: |
+          npm run start --workspace server > "$RUNNER_TEMP/shopora-api.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/shopora-api.pid"
+          npm run dev --workspace client -- --host 0.0.0.0 --strictPort > "$RUNNER_TEMP/shopora-client.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/shopora-client.pid"
+
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:5000/api/health >/dev/null \
+              && curl --fail --silent http://127.0.0.1:3000/ >/dev/null; then
+              echo "Shopora API and frontend are ready for ZAP."
+              exit 0
+            fi
+            sleep 2
+          done
+
+          echo "::error::Shopora did not start in time for the ZAP scan."
+          cat "$RUNNER_TEMP/shopora-api.log" "$RUNNER_TEMP/shopora-client.log"
+          exit 1
+
+      - name: Run OWASP ZAP baseline DAST scan
+        id: zap_dast
+        if: always() && steps.dast_app.outcome == 'success'
+        continue-on-error: true
+        uses: zaproxy/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25 # v0.15.0
+        with:
+          target: http://127.0.0.1:3000
+          cmd_options: '-m 2 -j -J zap-report.json -r zap-report.html -w zap-report.md'
+          allow_issue_writing: false
+          fail_action: false
+          artifact_name: shopora-zap-dast
+
       - name: Upload Semgrep findings to code scanning
         if: always() && hashFiles('semgrep.sarif') != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         uses: github/codeql-action/upload-sarif@5895b2c9be147bc7f1c75ce72c5cb577febb1907 # v4
@@ -165,6 +206,9 @@ jobs:
             trivy-image.json
             sbom.json
             container-sbom.json
+            zap-report.json
+            zap-report.html
+            zap-report.md
           if-no-files-found: warn
           retention-days: 14
 
@@ -184,9 +228,11 @@ jobs:
           IMAGE_SBOM_OUTCOME: ${{ steps.image_sbom.outcome }}
           INVENTORY_OUTCOME: ${{ steps.security_inventory.outcome }}
           DEPENDENCY_AUDIT_OUTCOME: ${{ steps.dependency_audit.outcome }}
+          DAST_APP_OUTCOME: ${{ steps.dast_app.outcome }}
+          ZAP_DAST_OUTCOME: ${{ steps.zap_dast.outcome }}
         run: |
           failed=0
-          for check in TYPECHECK BUILD SBOM SEMGREP_INSTALL SEMGREP GITLEAKS_INSTALL GITLEAKS IMAGE_BUILD TRIVY_FS IMAGE_SBOM INVENTORY DEPENDENCY_AUDIT; do
+          for check in TYPECHECK BUILD SBOM SEMGREP_INSTALL SEMGREP GITLEAKS_INSTALL GITLEAKS IMAGE_BUILD TRIVY_FS IMAGE_SBOM INVENTORY DEPENDENCY_AUDIT DAST_APP ZAP_DAST; do
             variable="${check}_OUTCOME"
             outcome="${!variable}"
             if [ "$outcome" != "success" ]; then
