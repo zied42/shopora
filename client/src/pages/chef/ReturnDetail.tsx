@@ -112,7 +112,7 @@ const APPROVAL_OPTIONS: { key: 'approved' | 'waiting' | 'rejected'; label: strin
   { key: 'rejected', label: 'Rejected', tone: 'danger' },
 ];
 
-const DELIVERY_TYPE_OPTIONS = ['BUINETSHI Handle the pickup', 'Self Delivery', 'Prepaid Label'];
+const DELIVERY_TYPE_OPTIONS = ['Shopora Handle the pickup', 'Self Delivery', 'Prepaid Label'];
 
 const PROCESS_TYPE_OPTIONS = ['SWAP & RETURN', 'DIRECT RETURN'];
 

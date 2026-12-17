@@ -35,7 +35,7 @@ export default function StaffLogin() {
   return (
     <AuthShell
       title="Internal access"
-      subtitle="Restricted to BUINETSHI team members."
+      subtitle="Restricted to Shopora team members."
     >
       <div className="mb-5 flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-slate-600 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-300">
         <span className="h-2 w-2 rounded-full bg-brand-600" />

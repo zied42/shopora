@@ -159,7 +159,7 @@ export function useAuth() {
 export function useApiError() {
   return (err: unknown) => {
     const msg = apiErrorMessage(err);
-    alert(msg);
+    window.dispatchEvent(new CustomEvent('shopora:toast', { detail: { message: msg, tone: 'error' } }));
     return msg;
   };
 }

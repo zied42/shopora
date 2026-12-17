@@ -7,7 +7,7 @@ import { useTheme } from '../context/ThemeContext';
 export default function PublicInventory() {
   const { code } = useParams<{ code: string }>();
   const { theme } = useTheme();
-  const logo = theme === 'dark' ? '/dark logo.png' : '/logo.png';
+  const logo = theme === 'dark' ? '/shopora-white.svg' : '/shopora.svg';
   const [inv, setInv] = useState<InventoryDetail | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -25,7 +25,7 @@ export default function PublicInventory() {
     <div className="min-h-screen bg-slate-100">
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-4">
-          <img src={logo} alt="BUINETSHI" className="h-12 w-24 object-contain" />
+          <img src={logo} alt="Shopora" className="h-8 w-auto object-contain" />
           <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">Inventory</span>
           <div className="ml-auto">
             <ThemeToggle />

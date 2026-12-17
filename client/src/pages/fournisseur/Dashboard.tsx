@@ -215,8 +215,9 @@ export default function FourDashboard() {
       {/* ===== FOOTER ===== */}
       <div className="flex flex-wrap items-center justify-center gap-2 py-6 text-xs text-slate-500">
         <p>
-          Made for better e-commerce ❤️ <span className="mx-1 font-semibold text-slate-600">BUINETSHI</span>
-          <span className="hidden sm:inline">| 2026 ©</span>
+          <span className="font-semibold text-slate-600">Shopora</span>
+          <span className="mx-1 hidden sm:inline">·</span>
+          <span className="hidden sm:inline">2026 ©</span>
         </p>
         <p>v1.0.0</p>
       </div>
