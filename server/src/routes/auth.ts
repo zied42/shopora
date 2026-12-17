@@ -5,6 +5,7 @@ import { ah, requireAuth, signToken } from '../middleware/auth';
 import { validateBody } from '../middleware/error';
 import { Store } from '../store';
 import { Role } from '../store/types';
+import { env } from '../config/env';
 
 const registerSchema = z.object({
   name: z.string().min(2, 'Name must be at least 2 characters'),
@@ -67,7 +68,7 @@ export function authRoutes(store: Store): Router {
       return;
     }
     const user = await store.createUser({ name, email, password_hash: await bcrypt.hash(password, 12), role: 'customer', cin: null });
-    const token = signToken({ id: user.id, role: user.role });
+    const token = signToken({ id: user.id, role: user.role, name: user.name, email: user.email });
     res.status(201).json({ success: true, data: { token, user: publicUser(user) } });
   }));
 
@@ -85,13 +86,29 @@ export function authRoutes(store: Store): Router {
       });
       return;
     }
-    const token = signToken({ id: user.id, role: user.role });
+    const token = signToken({ id: user.id, role: user.role, name: user.name, email: user.email });
     res.json({ success: true, data: { token, user: publicUser(user) } });
   }));
 
   router.get('/me', requireAuth, ah(async (req, res) => {
     const user = await store.findUserById(req.user.id);
     if (!user) {
+      if (env.DB_DRIVER === 'memory') {
+        res.json({
+          success: true,
+          data: publicUser({
+            id: req.user.id,
+            name: req.user.name || 'Demo User',
+            email: req.user.email,
+            role: req.user.role,
+            photo: null,
+            cin: null,
+            balance: 0,
+            created_at: new Date().toISOString(),
+          }),
+        });
+        return;
+      }
       res.status(404).json({ success: false, error: 'User not found' });
       return;
     }

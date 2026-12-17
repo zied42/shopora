@@ -57,7 +57,15 @@ export function createApp(store: Store): Express {
     try {
       const claims = verifyToken(header.slice(7));
       void store.findUserById(claims.id).then((user) => {
-        if (!user) { res.status(401).json({ success: false, error: 'Invalid or expired token' }); return; }
+        if (!user) {
+          if (env.DB_DRIVER === 'memory') {
+            req.user = { id: claims.id, name: claims.name ?? 'Demo User', email: claims.email ?? '', role: claims.role };
+            next();
+            return;
+          }
+          res.status(401).json({ success: false, error: 'Invalid or expired token' });
+          return;
+        }
         if (user.role !== claims.role) { res.status(401).json({ success: false, error: 'Session is no longer valid' }); return; }
         req.user = { id: user.id, name: user.name, email: user.email, role: user.role };
         next();

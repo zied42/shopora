@@ -1,5 +1,5 @@
 import dotenv from 'dotenv';
-import { randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 dotenv.config();
@@ -18,8 +18,14 @@ const resolvedJwtSecret = (() => {
   const secret = process.env.JWT_SECRET;
   if (secret) return secret;
   if (process.env.NODE_ENV === 'production') {
-    console.warn('[env] JWT_SECRET not set in production; using ephemeral secret for demo mode.');
-    return randomBytes(32).toString('hex');
+    const seed = [
+      process.env.VERCEL_DEPLOYMENT_ID,
+      process.env.VERCEL_GIT_COMMIT_SHA,
+      process.env.VERCEL_PROJECT_PRODUCTION_URL,
+      process.env.VERCEL_URL,
+    ].filter(Boolean).join(':') || 'shopora-demo-mode';
+    console.warn('[env] JWT_SECRET not set in production; using deterministic demo secret.');
+    return createHash('sha256').update(seed).digest('hex');
   }
   return 'dev_secret_change_me';
 })();

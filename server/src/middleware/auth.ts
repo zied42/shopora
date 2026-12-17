@@ -19,15 +19,20 @@ declare global {
   }
 }
 
-export function signToken(u: { id: number; role: Role }) {
-  return jwt.sign({ id: u.id, role: u.role }, env.JWT_SECRET, { expiresIn: '7d' });
+export function signToken(u: { id: number; role: Role; name?: string; email?: string }) {
+  return jwt.sign({ id: u.id, role: u.role, ...(u.name ? { name: u.name } : {}), ...(u.email ? { email: u.email } : {}) }, env.JWT_SECRET, { expiresIn: '7d' });
 }
 
-export function verifyToken(token: string): { id: number; role: Role } {
-  const payload = jwt.verify(token, env.JWT_SECRET) as { id?: unknown; role?: unknown };
+export function verifyToken(token: string): { id: number; role: Role; name?: string; email?: string } {
+  const payload = jwt.verify(token, env.JWT_SECRET) as { id?: unknown; role?: unknown; name?: unknown; email?: unknown };
   const role = normalizeRole(payload.role);
   if (!Number.isInteger(payload.id) || !role) throw new Error('Invalid token claims');
-  return { id: payload.id as number, role };
+  return {
+    id: payload.id as number,
+    role,
+    ...(typeof payload.name === 'string' ? { name: payload.name } : {}),
+    ...(typeof payload.email === 'string' ? { email: payload.email } : {}),
+  };
 }
 
 /** Validate every role supported by Shopora and the original Lunexa portals. */
