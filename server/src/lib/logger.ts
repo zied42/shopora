@@ -1,7 +1,10 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 
-const LOG_DIR = path.join(__dirname, '..', '..', 'logs');
+const LOG_DIR = process.env.VERCEL
+  ? path.join(os.tmpdir(), 'shopora-logs')
+  : path.join(__dirname, '..', '..', 'logs');
 const MAX_LOG_BYTES = 10 * 1024 * 1024;
 const MAX_LOG_BACKUPS = 3;
 
@@ -14,9 +17,9 @@ function stamp() {
 }
 
 function appendLog(file: string, line: string) {
-  ensureDir();
-  const current = path.join(LOG_DIR, file);
   try {
+    ensureDir();
+    const current = path.join(LOG_DIR, file);
     if (fs.statSync(current).size + Buffer.byteLength(line) > MAX_LOG_BYTES) {
       if (fs.existsSync(`${current}.${MAX_LOG_BACKUPS}`)) fs.unlinkSync(`${current}.${MAX_LOG_BACKUPS}`);
       for (let n = MAX_LOG_BACKUPS - 1; n >= 1; n--) {
@@ -26,8 +29,8 @@ function appendLog(file: string, line: string) {
       }
       fs.renameSync(current, `${current}.1`);
     }
+    fs.appendFileSync(current, line, 'utf-8');
   } catch { /* logging must not fail the request */ }
-  fs.appendFileSync(current, line, 'utf-8');
 }
 
 const PRIVATE_FIELDS = /^(client|clientname|nom|name|adresse|address|tel|telephone|phone|commentaire|comment|api_key|token|password|secret)$/i;

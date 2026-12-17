@@ -31,6 +31,7 @@ import { env } from './config/env';
 
 export function createApp(store: Store): Express {
   const app = express();
+  if (process.env.VERCEL) app.set('trust proxy', 1);
 
   const allowedOrigins = env.WEB_BASE_URL.split(',').map((origin) => origin.trim()).filter(Boolean);
   app.use(cors({ origin: (origin, callback) => callback(null, !origin || allowedOrigins.includes(origin)) }));
