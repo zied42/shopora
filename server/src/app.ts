@@ -1,5 +1,7 @@
 import express, { Express } from 'express';
 import cors from 'cors';
+import fs from 'node:fs';
+import path from 'node:path';
 import { Store } from './store';
 import { authRoutes } from './routes/auth';
 import { userRoutes } from './routes/users';
@@ -34,7 +36,19 @@ export function createApp(store: Store): Express {
   if (process.env.VERCEL) app.set('trust proxy', 1);
 
   const allowedOrigins = env.WEB_BASE_URL.split(',').map((origin) => origin.trim()).filter(Boolean);
-  app.use(cors({ origin: (origin, callback) => callback(null, !origin || allowedOrigins.includes(origin)) }));
+  app.use(cors((req, callback) => {
+    const origin = req.headers.origin;
+    if (!origin || allowedOrigins.includes(origin)) {
+      callback(null, { origin: true });
+      return;
+    }
+    try {
+      const sameHost = Boolean(req.headers.host) && new URL(origin).host === req.headers.host;
+      callback(null, { origin: sameHost });
+    } catch {
+      callback(null, { origin: false });
+    }
+  }));
   app.use(helmet());
   app.use((req, res, next) => {
     const header = req.headers.authorization;
@@ -100,6 +114,18 @@ export function createApp(store: Store): Express {
   app.use('/api/reservations', reservationRoutes(store));
   app.use('/api/staff', staffRoutes(store));
   app.use('/api/stocking', stockingRoutes(store));
+
+  const clientDist = path.resolve(__dirname, '..', '..', 'client', 'dist');
+  if (fs.existsSync(clientDist)) {
+    app.use(express.static(clientDist));
+    app.get('*', (req, res, next) => {
+      if (req.path.startsWith('/api/') || req.path.startsWith('/uploads/')) {
+        next();
+        return;
+      }
+      res.sendFile(path.join(clientDist, 'index.html'));
+    });
+  }
 
   app.use(notFoundHandler);
   app.use(errorHandler);

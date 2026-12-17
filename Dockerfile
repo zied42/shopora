@@ -6,7 +6,8 @@ COPY server/package.json server/package.json
 COPY client/package.json client/package.json
 RUN npm ci
 COPY server server
-RUN npm run build --workspace server
+COPY client client
+RUN npm run build --workspace server && npm run build --workspace client
 
 FROM node:24-trixie-slim
 ENV NODE_ENV=production PORT=5000
@@ -24,6 +25,7 @@ RUN npm ci --omit=dev --ignore-scripts --workspace server --include-workspace-ro
     && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
     && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 COPY --from=build /app/server/dist ./server/dist
+COPY --from=build /app/client/dist ./client/dist
 COPY server/certs ./server/certs
 RUN mkdir -p /app/server/uploads && chown -R node:node /app/server
 

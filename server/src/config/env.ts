@@ -6,7 +6,6 @@ dotenv.config();
 
 const num = (v: string | undefined, d: number) => (v ? Number(v) : d);
 const str = (v: string | undefined, d: string) => v ?? d;
-const isVercel = Boolean(process.env.VERCEL);
 
 const vercelOrigins = [
   process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '',
@@ -18,8 +17,8 @@ const defaultWebBaseUrl = vercelOrigins.length > 0 ? vercelOrigins.join(',') : '
 const resolvedJwtSecret = (() => {
   const secret = process.env.JWT_SECRET;
   if (secret) return secret;
-  if (process.env.NODE_ENV === 'production' && isVercel) {
-    console.warn('[env] JWT_SECRET not set on Vercel; using ephemeral secret for demo mode.');
+  if (process.env.NODE_ENV === 'production') {
+    console.warn('[env] JWT_SECRET not set in production; using ephemeral secret for demo mode.');
     return randomBytes(32).toString('hex');
   }
   return 'dev_secret_change_me';
@@ -46,11 +45,7 @@ if (process.env.NODE_ENV === 'production') {
   if (!secret || secret === 'dev_secret_change_me' || secret.length < 32) {
     throw new Error('Production requires JWT_SECRET with at least 32 characters.');
   }
-  const requireMysql = !isVercel || env.DB_DRIVER === 'mysql';
-  if (requireMysql) {
-    if ((process.env.DB_DRIVER ?? '').toLowerCase() !== 'mysql') {
-      throw new Error('Production requires DB_DRIVER=mysql.');
-    }
+  if (env.DB_DRIVER === 'mysql') {
     if (!process.env.DB_PASSWORD || process.env.DB_PASSWORD === 'root') {
       throw new Error('Production requires a non-default DB_PASSWORD.');
     }
